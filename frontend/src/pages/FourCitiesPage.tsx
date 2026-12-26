@@ -113,6 +113,21 @@ function earliestArrivalAtCity(s: FourCitySolution, city: string): number | null
   return null;
 }
 
+// 2026 rules: Charleston was required because it opened that year.
+const DEFAULT_REQUIRED_CITY = 'CHS';
+
+function matchesCityChoices(
+  s: FourCitySolution,
+  required: string,
+  start: string,
+  end: string,
+): boolean {
+  if (required && !s.route.includes(required)) return false;
+  if (start && s.route[0] !== start) return false;
+  if (end && s.route[s.route.length - 1] !== end) return false;
+  return true;
+}
+
 function isSolutionValid(s: FourCitySolution, mct: Record<string, number>): boolean {
   // gaps[i] is the gap after bookings[i]; the relevant city is bookings[i].destination's city
   for (let i = 0; i < s.gaps.length; i++) {
@@ -136,6 +151,10 @@ export default function FourCitiesPage() {
   const [sort, setSort] = useState<SortMode>('cheapest');
   const [airline, setAirline] = useState<string>('');  // '' means any
   const [numCities, setNumCities] = useState<3 | 4 | 5>(4);
+  // '' means no preference for each of these.
+  const [requiredCity, setRequiredCity] = useState<string>(DEFAULT_REQUIRED_CITY);
+  const [startCity, setStartCity] = useState<string>('');
+  const [endCity, setEndCity] = useState<string>('');
 
   useEffect(() => {
     const prev = document.title;
@@ -148,18 +167,22 @@ export default function FourCitiesPage() {
     queryFn: fetchFourCityRoutes,
   });
 
+  const routeMatches = useMemo(() => {
+    return (data?.solutions ?? []).filter(
+      (s) => s.route.length === numCities && matchesCityChoices(s, requiredCity, startCity, endCity),
+    );
+  }, [data, numCities, requiredCity, startCity, endCity]);
+
   const availableAirlines = useMemo(() => {
     const set = new Set<string>();
-    for (const s of data?.solutions ?? []) {
-      if (s.route.length !== numCities) continue;
+    for (const s of routeMatches) {
       for (const c of solutionCarriers(s)) set.add(c);
     }
     return [...set].sort();
-  }, [data, numCities]);
+  }, [routeMatches]);
 
   const filteredSorted = useMemo(() => {
-    if (!data?.solutions) return [];
-    let filtered = data.solutions.filter((s) => s.route.length === numCities && isSolutionValid(s, mct));
+    let filtered = routeMatches.filter((s) => isSolutionValid(s, mct));
     if (airline) {
       filtered = filtered.filter((s) => {
         const cs = solutionCarriers(s);
@@ -180,11 +203,15 @@ export default function FourCitiesPage() {
     };
 
     return [...filtered].sort(sorter[sort]);
-  }, [data, mct, sort, airline, numCities]);
+  }, [routeMatches, mct, sort, airline]);
 
-  const totalForCount = useMemo(() => {
-    return (data?.solutions ?? []).filter((s) => s.route.length === numCities).length;
-  }, [data, numCities]);
+  const totalForCount = routeMatches.length;
+
+  const routeSummary = [
+    requiredCity ? `${CITY_LABELS[requiredCity]} required` : 'No required city',
+    `start ${startCity ? `in ${CITY_LABELS[startCity]}` : 'anywhere'}`,
+    `end ${endCity ? `in ${CITY_LABELS[endCity]}` : 'anywhere'}`,
+  ].join(' · ');
 
   return (
     <div>
@@ -193,7 +220,7 @@ export default function FourCitiesPage() {
       </div>
       <div className="flex items-baseline justify-between mb-1 flex-wrap gap-2 text-sm text-gray-400">
         <span>
-          Charleston required + {numCities - 1} of {'{NYC, Nashville, Chicago, Austin}'}
+          {numCities} of 5 cities · {routeSummary}
           {data?.travel_date && <> · Travel date: <span className="text-gray-200">{data.travel_date}</span></>}
         </span>
         <span>
@@ -209,6 +236,40 @@ export default function FourCitiesPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-[280px_1fr] gap-6">
         <aside className="space-y-6">
+          <div className="bg-gray-800 rounded-lg p-4 space-y-3">
+            <h2 className="text-sm font-semibold">Cities</h2>
+            <CitySelect
+              label="Required city"
+              value={requiredCity}
+              onChange={setRequiredCity}
+              anyLabel="No required city"
+            />
+            <CitySelect
+              label="Start city"
+              value={startCity}
+              onChange={setStartCity}
+              anyLabel="Any start"
+              exclude={endCity}
+            />
+            <CitySelect
+              label="End city"
+              value={endCity}
+              onChange={setEndCity}
+              anyLabel="Any end"
+              exclude={startCity}
+            />
+            <button
+              className="w-full text-xs bg-gray-700 hover:bg-gray-600 py-1.5 rounded"
+              onClick={() => {
+                setRequiredCity(DEFAULT_REQUIRED_CITY);
+                setStartCity('');
+                setEndCity('');
+              }}
+            >
+              Reset to 2026 rules
+            </button>
+          </div>
+
           <div className="bg-gray-800 rounded-lg p-4">
             <h2 className="text-sm font-semibold mb-3">Minimum Connection Times (min)</h2>
             <div className="space-y-1.5">
@@ -307,6 +368,36 @@ export default function FourCitiesPage() {
         </main>
       </div>
     </div>
+  );
+}
+
+function CitySelect({
+  label,
+  value,
+  onChange,
+  anyLabel,
+  exclude,
+}: {
+  label: string;
+  value: string;
+  onChange: (city: string) => void;
+  anyLabel: string;
+  exclude?: string;
+}) {
+  return (
+    <label className="block text-sm">
+      <span className="block text-gray-300 mb-1">{label}</span>
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-full bg-gray-700 border border-gray-600 rounded px-2 py-2 text-sm"
+      >
+        <option value="">{anyLabel}</option>
+        {MCT_CITIES.filter((c) => c !== exclude).map((c) => (
+          <option key={c} value={c}>{CITY_LABELS[c]}</option>
+        ))}
+      </select>
+    </label>
   );
 }
 
