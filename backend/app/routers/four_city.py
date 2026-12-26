@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Query, Request
 
-from ..config import FOUR_CITY_TRAVEL_DATE
+from ..config import four_city_travel_date
 from ..four_city_routes import get_cached_routes, refresh_routes
 from ..rate_limit import FLI_BOUND, limiter
 
@@ -22,8 +22,8 @@ async def get_routes():
 @limiter.limit(FLI_BOUND)
 async def force_refresh(
     request: Request,
-    travel_date: str = Query(default=FOUR_CITY_TRAVEL_DATE, regex=r"^\d{4}-\d{2}-\d{2}$"),
+    travel_date: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
 ):
     """Trigger an immediate refresh. Pass ?travel_date=YYYY-MM-DD to override."""
-    await refresh_routes(travel_date)
+    await refresh_routes(travel_date or four_city_travel_date())
     return await get_cached_routes()

@@ -279,6 +279,10 @@ async def refresh_routes(travel_date: str):
     """Fetch flights via fli, enumerate routes, cache to DB."""
     logger.info(f"Refreshing 4-city routes for {travel_date}")
     flights_by_origin, connections = await asyncio.to_thread(_fetch_all_flights, travel_date)
+    if not any(flights_by_origin.values()) and not connections:
+        # Every upstream search failed or came back empty; keep the last good snapshot.
+        logger.warning(f"No flights found for {travel_date}; keeping existing 4-city cache")
+        return
     solutions = _find_routes(flights_by_origin, connections)
 
     payload = json.dumps(solutions)
