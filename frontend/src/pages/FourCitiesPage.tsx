@@ -99,7 +99,7 @@ function totalDurationMinutes(s: FourCitySolution): number {
 /** First arrival time at the target city, or null if it isn't visited. */
 function earliestArrivalAtCity(s: FourCitySolution, city: string): number | null {
   for (const b of s.bookings) {
-    if (b.is_connection && b.stop && cityFromAirport(b.stop) === city && b.stop_arrival) {
+    if (isVisitStop(b) && b.stop && cityFromAirport(b.stop) === city && b.stop_arrival) {
       return new Date(b.stop_arrival).getTime();
     }
     if (cityFromAirport(b.destination) === city) {
@@ -116,6 +116,24 @@ function earliestArrivalAtCity(s: FourCitySolution, city: string): number | null
 // 2026 rules: Charleston was required because it opened that year.
 const DEFAULT_REQUIRED_CITY = 'CHS';
 
+// Earliest first departure (local hour). Leaving earlier only works if you
+// can visit the start city's bar before the flight, e.g. just after midnight.
+const DEFAULT_EARLIEST_DEPARTURE = 9;
+const EARLIEST_DEPARTURE_OPTIONS = [0, 5, 6, 7, 8, 9, 10, 11, 12];
+
+const PAGE_SIZE = 50;
+
+function hourLabel(h: number): string {
+  if (h === 0) return 'Any time';
+  if (h === 12) return '12:00 PM';
+  return h < 12 ? `${h}:00 AM` : `${h - 12}:00 PM`;
+}
+
+/** Local hour of an ISO-like timestamp, read from the string to avoid timezone shifts. */
+function localHour(iso: string): number {
+  return Number(iso.slice(11, 13));
+}
+
 function matchesCityChoices(
   s: FourCitySolution,
   required: string,
@@ -128,6 +146,10 @@ function matchesCityChoices(
   return true;
 }
 
+function isVisitStop(b: FourCityBooking): boolean {
+  return b.is_connection && b.stop_is_visit !== false;
+}
+
 function isSolutionValid(s: FourCitySolution, mct: Record<string, number>): boolean {
   // gaps[i] is the gap after bookings[i]; the relevant city is bookings[i].destination's city
   for (let i = 0; i < s.gaps.length; i++) {
@@ -135,9 +157,9 @@ function isSolutionValid(s: FourCitySolution, mct: Record<string, number>): bool
     const min = mct[city] ?? 60;
     if (s.gaps[i] < min) return false;
   }
-  // Connection inner-layovers (stop_layover) must satisfy MCT at the stop city
+  // Layovers that double as a city visit must satisfy that city's MCT
   for (const b of s.bookings) {
-    if (b.is_connection && b.stop && b.stop_layover != null) {
+    if (isVisitStop(b) && b.stop && b.stop_layover != null) {
       const city = cityFromAirport(b.stop);
       const min = mct[city] ?? 60;
       if (b.stop_layover < min) return false;
@@ -155,6 +177,8 @@ export default function FourCitiesPage() {
   const [requiredCity, setRequiredCity] = useState<string>(DEFAULT_REQUIRED_CITY);
   const [startCity, setStartCity] = useState<string>('');
   const [endCity, setEndCity] = useState<string>('');
+  const [earliestDeparture, setEarliestDeparture] = useState<number>(DEFAULT_EARLIEST_DEPARTURE);
+  const [visibleCount, setVisibleCount] = useState<number>(PAGE_SIZE);
 
   useEffect(() => {
     const prev = document.title;
@@ -169,9 +193,12 @@ export default function FourCitiesPage() {
 
   const routeMatches = useMemo(() => {
     return (data?.solutions ?? []).filter(
-      (s) => s.route.length === numCities && matchesCityChoices(s, requiredCity, startCity, endCity),
+      (s) =>
+        s.route.length === numCities &&
+        matchesCityChoices(s, requiredCity, startCity, endCity) &&
+        localHour(s.departure_time) >= earliestDeparture,
     );
-  }, [data, numCities, requiredCity, startCity, endCity]);
+  }, [data, numCities, requiredCity, startCity, endCity, earliestDeparture]);
 
   const availableAirlines = useMemo(() => {
     const set = new Set<string>();
@@ -205,12 +232,20 @@ export default function FourCitiesPage() {
     return [...filtered].sort(sorter[sort]);
   }, [routeMatches, mct, sort, airline]);
 
+  // Start from the first page whenever the result set changes.
+  const [pagedList, setPagedList] = useState(filteredSorted);
+  if (pagedList !== filteredSorted) {
+    setPagedList(filteredSorted);
+    setVisibleCount(PAGE_SIZE);
+  }
+
   const totalForCount = routeMatches.length;
 
   const routeSummary = [
     requiredCity ? `${CITY_LABELS[requiredCity]} required` : 'No required city',
     `start ${startCity ? `in ${CITY_LABELS[startCity]}` : 'anywhere'}`,
     `end ${endCity ? `in ${CITY_LABELS[endCity]}` : 'anywhere'}`,
+    earliestDeparture ? `first flight ${hourLabel(earliestDeparture)} or later` : 'first flight any time',
   ].join(' · ');
 
   return (
@@ -258,12 +293,28 @@ export default function FourCitiesPage() {
               anyLabel="Any end"
               exclude={startCity}
             />
+            <label className="block text-sm">
+              <span className="block text-gray-300 mb-1">Earliest first flight</span>
+              <select
+                value={earliestDeparture}
+                onChange={(e) => setEarliestDeparture(Number(e.target.value))}
+                className="w-full bg-gray-700 border border-gray-600 rounded px-2 py-2 text-sm"
+              >
+                {EARLIEST_DEPARTURE_OPTIONS.map((h) => (
+                  <option key={h} value={h}>{hourLabel(h)}</option>
+                ))}
+              </select>
+              <span className="block text-xs text-gray-500 mt-1">
+                You need to visit the start city's bar before this flight.
+              </span>
+            </label>
             <button
               className="w-full text-xs bg-gray-700 hover:bg-gray-600 py-1.5 rounded"
               onClick={() => {
                 setRequiredCity(DEFAULT_REQUIRED_CITY);
                 setStartCity('');
                 setEndCity('');
+                setEarliestDeparture(DEFAULT_EARLIEST_DEPARTURE);
               }}
             >
               Reset to 2026 rules
@@ -359,10 +410,18 @@ export default function FourCitiesPage() {
                 {filteredSorted.length} of {totalForCount} {numCities}-city solutions match current filters
               </p>
               <div className="space-y-4">
-                {filteredSorted.map((s, i) => (
+                {filteredSorted.slice(0, visibleCount).map((s, i) => (
                   <SolutionCard key={i} solution={s} index={i + 1} />
                 ))}
               </div>
+              {visibleCount < filteredSorted.length && (
+                <button
+                  className="mt-4 w-full text-sm bg-gray-700 hover:bg-gray-600 py-2 rounded"
+                  onClick={() => setVisibleCount((n) => n + PAGE_SIZE)}
+                >
+                  Show {Math.min(PAGE_SIZE, filteredSorted.length - visibleCount)} more
+                </button>
+              )}
             </>
           )}
         </main>
@@ -442,7 +501,20 @@ function BookingRow({ booking, gap }: { booking: FourCityBooking; gap: number | 
 
   return (
     <div className="text-sm">
-      {booking.is_connection ? (
+      {booking.is_connection && booking.stop_is_visit === false ? (
+        <div>
+          <span className="font-medium">
+            {booking.origin} → {booking.destination}
+          </span>{' '}
+          <span className="text-gray-400">
+            ({booking.carrier} {booking.flight_number})
+          </span>{' '}
+          | {dep} – {arr} ({formatDuration(flightDur)}) | ${booking.price.toFixed(2)}{' '}
+          <span className="text-gray-400">
+            · 1 stop: {formatLayover(booking.stop_layover ?? 0)} connection in {booking.stop}
+          </span>
+        </div>
+      ) : booking.is_connection ? (
         <div>
           <span className="font-medium">
             {booking.origin} → {booking.stop} → {booking.destination}

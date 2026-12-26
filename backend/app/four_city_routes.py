@@ -127,10 +127,7 @@ def _fetch_all_flights(travel_date: str):
                     stop_layover = int(
                         (_parse_iso(leg2.departure_datetime) - _parse_iso(leg1.arrival_datetime)).total_seconds() / 60
                     )
-                    if stop_layover < BASELINE_MCT:
-                        continue
-
-                    connections[(actual_orig_city, stop_city, actual_dest_city)].append({
+                    booking = {
                         "origin": leg1.departure_airport,
                         "stop": stop_code,
                         "destination": leg2.arrival_airport,
@@ -148,7 +145,19 @@ def _fetch_all_flights(travel_date: str):
                         "origin_city": actual_orig_city,
                         "stop_city": stop_city,
                         "dest_city": actual_dest_city,
-                    })
+                    }
+
+                    # Any one-stop itinerary also works as a plain A→B booking where the
+                    # stop is just a connection (e.g. BNA→ATL→CHS). Google only sells
+                    # legal connections, so no MCT applies to the stop.
+                    flights_by_origin[orig_city].append({**booking, "stop_is_visit": False})
+
+                    # A layover in another challenge city can double as a visit there,
+                    # if it's long enough to leave the airport.
+                    if stop_city in CITY_AIRPORTS and stop_layover >= BASELINE_MCT:
+                        connections[(actual_orig_city, stop_city, actual_dest_city)].append(
+                            {**booking, "stop_is_visit": True}
+                        )
 
     return flights_by_origin, dict(connections)
 
@@ -165,7 +174,7 @@ def _is_valid_inter_booking(b1: dict, b2: dict, baseline_mct: int) -> tuple[bool
     return gap >= baseline_mct, gap
 
 
-def _find_for_route(route_cities, flights_by_origin, connections, relaxed):
+def _find_for_route(route_cities, flights_by_origin, connections):
     solutions = []
     last_idx = len(route_cities) - 1
 
@@ -189,9 +198,7 @@ def _find_for_route(route_cities, flights_by_origin, connections, relaxed):
             first_dep = _parse_iso(first["departure"])
             last_arr = _parse_iso(last["arrival"])
 
-            if not relaxed and first_dep.hour < 9:
-                return
-
+            # The earliest first departure is a frontend filter, so no floor here.
             if last_arr.date() > first_dep.date() and last_arr.hour >= 4:
                 return
 
@@ -204,7 +211,6 @@ def _find_for_route(route_cities, flights_by_origin, connections, relaxed):
                 "total_price": total_price,
                 "departure_time": first["departure"],
                 "arrival_time": last["arrival"],
-                "relaxed": relaxed,
             })
             return
 
@@ -243,8 +249,34 @@ def _find_routes(flights_by_origin: dict, connections: dict) -> list[dict]:
     for size in (3, 4, 5):
         for combo in combinations(cities, size):
             for perm in permutations(combo):
-                valid.extend(_find_for_route(list(perm), flights_by_origin, connections, relaxed=False))
+                valid.extend(_find_for_route(list(perm), flights_by_origin, connections))
     return valid
+
+
+def _compact(solutions: list[dict]) -> dict:
+    """Store each booking once and have solutions reference bookings by index.
+
+    Solutions share booking dicts, so the expanded form repeats the same flight
+    thousands of times; this keeps the payload small enough to send whole.
+    """
+    bookings: list[dict] = []
+    index: dict[str, int] = {}
+    compact = []
+    for sol in solutions:
+        refs = []
+        for b in sol["bookings"]:
+            key = json.dumps(b, sort_keys=True)
+            if key not in index:
+                index[key] = len(bookings)
+                bookings.append(b)
+            refs.append(index[key])
+        compact.append({
+            "route": sol["route"],
+            "bookings": refs,
+            "gaps": sol["gaps"],
+            "total_price": sol["total_price"],
+        })
+    return {"bookings": bookings, "solutions": compact}
 
 
 CACHE_TABLE_SQL = """
@@ -276,7 +308,7 @@ async def refresh_routes(travel_date: str):
         return
     solutions = _find_routes(flights_by_origin, connections)
 
-    payload = json.dumps(solutions)
+    payload = json.dumps(_compact(solutions))
     refreshed = datetime.now().isoformat()
 
     db = await get_db()
@@ -302,10 +334,15 @@ async def get_cached_routes() -> dict:
         )
         row = await cursor.fetchone()
         if not row:
-            return {"travel_date": None, "solutions": [], "refreshed_at": None}
+            return {"travel_date": None, "bookings": [], "solutions": [], "refreshed_at": None}
+        cached = json.loads(row["solutions_json"])
+        if isinstance(cached, list):
+            # Cache written before the compact format.
+            cached = _compact(cached)
         return {
             "travel_date": row["travel_date"],
-            "solutions": json.loads(row["solutions_json"]),
+            "bookings": cached["bookings"],
+            "solutions": cached["solutions"],
             "refreshed_at": row["refreshed_at"],
         }
     finally:

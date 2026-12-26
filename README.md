@@ -47,13 +47,14 @@ Two improvements needed for this app that I ended up contributing to [fli](https
 
 Mother's Ruin runs an annual challenge: visit 3/4/5 of their locations across the US within their opening hours on Mother's Day. Prize: a card for a free beer/cocktail a day, for life.
 
-In 2026 Charleston (CHS) was the required location due to being newly opened; participants picked three more from NYC, Nashville, Chicago, and Austin. The backend enumerates every ordered 3-, 4- and 5-city itinerary across all five cities for the upcoming Mother's Day, prices each leg from live Google Flights data, and ranks routes by total cost and connection slack. A scheduled refresh keeps the cache warm so callers don't hit upstream on every page load.
+In 2026 Charleston (CHS) was the required location due to being newly opened; participants picked three more from NYC, Nashville, Chicago, and Austin. The backend enumerates every ordered 3-, 4- and 5-city itinerary across all five cities for the upcoming Mother's Day, prices each leg (nonstop, or one stop through any hub) from live Google Flights data, and ranks routes by total cost and connection slack. A scheduled refresh keeps the cache warm so callers don't hit upstream on every page load.
 
 Multiple filtering options exist in order to allow customization to personal preference:
 - Variable MCT times to allow for risk tolerance
 - Airline preference to turn the challenge into a mileage run📈
 - Selection of number of locations depending how ambitious one is
 - Which city is required (Charleston by default, per the 2026 rules, or none), plus an optional start and end city
+- Earliest first flight (9 AM by default), since you have to visit the start city's bar before leaving
 
 The frontend re-applies these filters when the user change them, so the same cache works for everyone.
 

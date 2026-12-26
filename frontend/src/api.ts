@@ -1,4 +1,4 @@
-import type { AirportOption, FlightResult, FourCityRoutesResponse, Notification, PricePoint, SearchParams, TrackedFlight } from './types';
+import type { AirportOption, FlightResult, FourCityRoutesPayload, FourCityRoutesResponse, Notification, PricePoint, SearchParams, TrackedFlight } from './types';
 
 const BASE = '';
 
@@ -83,14 +83,32 @@ export async function setBaseline(id: string, baseline: number | null): Promise<
   return res.json();
 }
 
+function hydrateFourCityRoutes(p: FourCityRoutesPayload): FourCityRoutesResponse {
+  return {
+    travel_date: p.travel_date,
+    refreshed_at: p.refreshed_at,
+    solutions: p.solutions.map((s) => {
+      const bookings = s.bookings.map((i) => p.bookings[i]);
+      return {
+        route: s.route,
+        bookings,
+        gaps: s.gaps,
+        total_price: s.total_price,
+        departure_time: bookings[0].departure,
+        arrival_time: bookings[bookings.length - 1].arrival,
+      };
+    }),
+  };
+}
+
 export async function fetchFourCityRoutes(): Promise<FourCityRoutesResponse> {
   const res = await fetch(`${BASE}/api/four-city/routes`);
   if (!res.ok) throw new Error(await res.text());
-  return res.json();
+  return hydrateFourCityRoutes(await res.json());
 }
 
 export async function refreshFourCityRoutes(): Promise<FourCityRoutesResponse> {
   const res = await fetch(`${BASE}/api/four-city/refresh`, { method: 'POST' });
   if (!res.ok) throw new Error(await res.text());
-  return res.json();
+  return hydrateFourCityRoutes(await res.json());
 }

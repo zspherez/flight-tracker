@@ -11,6 +11,7 @@ router = APIRouter(prefix="/api/four-city", tags=["four-city"])
 async def get_routes():
     """Return cached enumerated 4-city solutions plus refresh metadata.
 
+    Each booking appears once in `bookings`; solutions reference them by index.
     Frontend re-applies user-defined MCTs against `gaps[i]` (gap between
     bookings i and i+1, at the airport `bookings[i].destination`) and
     `bookings[j].stop_layover` (inner connection layover at `bookings[j].stop`).
