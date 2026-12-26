@@ -1,6 +1,7 @@
 """Wrapper around the fli library for flight searching."""
 
 import asyncio
+import os
 
 from fli.models import (
     Airport,
@@ -16,9 +17,29 @@ from fli.models import (
     TripType,
 )
 from fli.search import SearchFlights
+from fli.search.client import Client
 
 from .airports import AIRPORT_GROUPS, resolve_airports
 from .models import FlightResultResponse, LegResponse, SearchRequest
+
+# Google serves cloud/datacenter IPs an empty results page, so production routes
+# fli's Google Flights requests through a proxy (e.g. socks5h://127.0.0.1:40000).
+FLIGHT_SEARCH_PROXY = os.environ.get("FLIGHT_SEARCH_PROXY", "").strip()
+
+
+def _install_search_proxy(proxy: str) -> None:
+    original_session = Client._session
+
+    def _session_with_proxy(self):
+        session = original_session(self)
+        session.proxies = {"http": proxy, "https": proxy}
+        return session
+
+    Client._session = _session_with_proxy
+
+
+if FLIGHT_SEARCH_PROXY:
+    _install_search_proxy(FLIGHT_SEARCH_PROXY)
 
 # Spirit excluded globally
 EXCLUDED_AIRLINES = {"NK"}

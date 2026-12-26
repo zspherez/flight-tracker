@@ -116,5 +116,19 @@ class SearchApiTests(unittest.TestCase):
         self.assertEqual(response.json(), [])
 
 
+class SearchProxyTest(unittest.TestCase):
+    def test_proxy_applies_to_fli_sessions(self):
+        from fli.search.client import Client
+
+        from app.search import _install_search_proxy
+
+        original = Client._session
+        self.addCleanup(setattr, Client, "_session", original)
+        _install_search_proxy("socks5h://127.0.0.1:40000")
+
+        session = Client()._session()
+        self.assertEqual(session.proxies["https"], "socks5h://127.0.0.1:40000")
+
+
 if __name__ == "__main__":
     unittest.main()
