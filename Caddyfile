@@ -2,3 +2,8 @@ flights.rehde.rs {
 	reverse_proxy /api/* localhost:8000
 	reverse_proxy localhost:8080
 }
+
+# Mother's Ruin sign-up app (separate mrmdc-backend compose project on 127.0.0.1:3000).
+mothers.rehde.rs {
+	reverse_proxy localhost:3000
+}
