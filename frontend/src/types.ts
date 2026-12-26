@@ -89,6 +89,8 @@ export interface FourCityBooking {
   stop_arrival?: string;
   stop_departure?: string;
   stop_layover?: number;
+  // false: the stop is only a connection, not a challenge-city visit (absent on older payloads = visit)
+  stop_is_visit?: boolean;
   origin_city?: string;
   stop_city?: string;
   dest_city?: string;
@@ -101,11 +103,18 @@ export interface FourCitySolution {
   total_price: number;
   departure_time: string;
   arrival_time: string;
-  relaxed: boolean;
 }
 
 export interface FourCityRoutesResponse {
   travel_date: string | null;
   solutions: FourCitySolution[];
+  refreshed_at: string | null;
+}
+
+/** Wire format: each booking is sent once and solutions reference it by index. */
+export interface FourCityRoutesPayload {
+  travel_date: string | null;
+  bookings: FourCityBooking[];
+  solutions: { route: string[]; bookings: number[]; gaps: number[]; total_price: number }[];
   refreshed_at: string | null;
 }
