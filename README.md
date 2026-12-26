@@ -34,6 +34,7 @@ Caddy fronts both services so the frontend can call `/api` same-origin rather th
 - In-process APScheduler instead of Celery/Redis. One polling loop, no fan-out, so a second service wouldn't buy anything.
 - Polling dedupes by search config. Tracked flights sharing filters and date collapse into one upstream call, so N tracked flights doesn't mean N requests.
 - fli instead of a paid API. It wraps Google Flights' internal endpoint (free, no key), with the tradeoff that I have to fix it if the contract shifts.
+- Google serves cloud IPs an empty results page, so in prod fli's requests go out through a local Cloudflare WARP SOCKS5 proxy ([wgcf](https://github.com/ViRb3/wgcf) + [wireproxy](https://github.com/whyvl/wireproxy) as the `wireproxy` systemd unit), set via `FLIGHT_SEARCH_PROXY` in the VM's `.env`. Unset locally, so dev searches go direct.
 
 ## Upstream contributions
 
@@ -46,7 +47,7 @@ Two improvements needed for this app that I ended up contributing to [fli](https
 
 Mother's Ruin runs an annual challenge: visit 3/4/5 of their locations across the US within their opening hours on Mother's Day. Prize: a card for a free beer/cocktail a day, for life.
 
-This year Charleston (CHS) is the required location due to being newly opened in 2026; participants pick three more from NYC, Nashville, Chicago, and Austin. The backend enumerates every ordered itinerary across those four cities for the travel date, prices each leg from live Google Flights data, and ranks routes by total cost and connection slack. A scheduled refresh keeps the cache warm so callers don't hit upstream on every page load.
+This year Charleston (CHS) is the required location due to being newly opened in 2026; participants pick three more from NYC, Nashville, Chicago, and Austin. The backend enumerates every ordered itinerary across those four cities for the upcoming Mother's Day, prices each leg from live Google Flights data, and ranks routes by total cost and connection slack. A scheduled refresh keeps the cache warm so callers don't hit upstream on every page load.
 
 Multiple filtering options exist in order to allow customization to personal preference:
 - Variable MCT times to allow for risk tolerance

@@ -4,6 +4,9 @@ services:
     build: ./backend
     restart: unless-stopped
     network_mode: host
+    environment:
+      # Set in the VM's .env; empty locally so dev searches go direct.
+      FLIGHT_SEARCH_PROXY: ${FLIGHT_SEARCH_PROXY:-}
     volumes:
       - backend-data:/app/data
       # Firebase service-account JSON. Materialized by the deploy workflow
