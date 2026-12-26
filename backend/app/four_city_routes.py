@@ -1,9 +1,9 @@
 """
 4-city route enumeration with live flight data.
 
-Charleston (CHS) is REQUIRED. Choose 3 from {NYC, BNA, ORD, AUS}.
-Refreshes via APScheduler; results cached in SQLite. Frontend re-applies
-user-defined MCTs against gaps + connection inner-layovers; this module
+Enumerates routes across {NYC, CHS, BNA, ORD, AUS}; the frontend applies the
+required/start/end city filters. Refreshes via APScheduler; results cached in
+SQLite. Frontend re-applies user-defined MCTs against gaps + connection inner-layovers; this module
 only filters with a permissive BASELINE_MCT during enumeration to keep
 the search space tractable.
 """
@@ -233,26 +233,17 @@ def _find_for_route(route_cities, flights_by_origin, connections, relaxed):
 
 
 def _find_routes(flights_by_origin: dict, connections: dict) -> list[dict]:
+    """Enumerate every ordered 3-, 4- and 5-city route across all challenge cities.
+
+    No city is treated as required here; the frontend filters by the user's
+    required/start/end city choices so one cache serves every combination.
+    """
     valid = []
-    other = ["NYC", "BNA", "ORD", "AUS"]
-
-    # 4-city routes: CHS + 3 of {NYC, BNA, ORD, AUS}
-    for combo in combinations(other, 3):
-        cities = ["CHS"] + list(combo)
-        for perm in permutations(cities):
-            valid.extend(_find_for_route(list(perm), flights_by_origin, connections, relaxed=False))
-
-    # 3-city routes: CHS + 2 of {NYC, BNA, ORD, AUS}
-    for combo in combinations(other, 2):
-        cities = ["CHS"] + list(combo)
-        for perm in permutations(cities):
-            valid.extend(_find_for_route(list(perm), flights_by_origin, connections, relaxed=False))
-
-    # 5-city routes: all five
-    all_five = ["CHS"] + other
-    for perm in permutations(all_five):
-        valid.extend(_find_for_route(list(perm), flights_by_origin, connections, relaxed=False))
-
+    cities = list(CITY_AIRPORTS.keys())
+    for size in (3, 4, 5):
+        for combo in combinations(cities, size):
+            for perm in permutations(combo):
+                valid.extend(_find_for_route(list(perm), flights_by_origin, connections, relaxed=False))
     return valid
 
 
